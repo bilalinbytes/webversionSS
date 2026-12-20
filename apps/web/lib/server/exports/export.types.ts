@@ -20,6 +20,9 @@ export interface ExportRequestPayload {
   disease_filter?: string;
   start_date?: string;
   end_date?: string;
+  deidentified?: boolean;
+  include_empty_disease_sheets?: boolean;
+  include_item_level_scores?: boolean;
 }
 
 export interface FormattedDailyLogColumnSet {
@@ -385,6 +388,44 @@ export interface PostIcuTrackRecord {
   actionRecommendation: string;
 }
 
+export interface ResearchExportMetadata {
+  title: string;
+  doctorName: string;
+  scope: string;
+  generatedAtIso: string;
+  startDate?: string;
+  endDate?: string;
+  diseaseFilter?: string;
+  deidentified: boolean;
+  includeEmptyDiseaseSheets: boolean;
+  includeItemLevelScores: boolean;
+  totalPatients: number;
+  totalLogs: number;
+  totalPfts: number;
+  totalMedications: number;
+  totalAlerts: number;
+}
+
+export type ResearchRow = Record<string, string | number | Date | null | undefined>;
+
+export interface ResearchWorkbookData {
+  metadata: ResearchExportMetadata;
+  patientsMaster: ResearchRow[];
+  dailyLogs: ResearchRow[];
+  vasSymptomKeys: string[];
+  diseaseLogs: {
+    asthma: ResearchRow[];
+    copd: ResearchRow[];
+    ild: ResearchRow[];
+    bronchiectasis: ResearchRow[];
+    postIcu: ResearchRow[];
+  };
+  pftHistory: ResearchRow[];
+  medications: ResearchRow[];
+  alertsEvents: ResearchRow[];
+  clinicalNotesAppts: ResearchRow[];
+}
+
 export interface ExportDataBundle {
   records: PatientExportRecord[];
   scope: ExportScope | string;
@@ -408,7 +449,7 @@ export interface ExportDataBundle {
   singlePatientMeds?: DetailedMedicationRecord[];
   singlePatientPfts?: DetailedPftRecord[];
   singlePatientUhid?: string;
-  
+
   // Enhanced Surveillance & Clinical Parity Structures
   rawDoctorInstructions?: Array<{ instructionText: string; createdAt: string }>;
   prescribedMedsWithAdherence?: MedicationPrescribedAdherence[];
@@ -423,8 +464,11 @@ export interface ExportDataBundle {
   // Multi-patient detailed logs
   allPatientLogs?: DetailedLogRecord[];
 
-  // Longitudinal Research Export Bundle
+  // Longitudinal Research Export Bundle (legacy)
   longitudinalPatients?: import("./aggregation/longitudinal-transformer").LongitudinalPatientData[];
+
+  // Normalized Research Workbook Bundle (tidy relational Excel export)
+  researchWorkbook?: ResearchWorkbookData;
 }
 
 export interface ExportResult {

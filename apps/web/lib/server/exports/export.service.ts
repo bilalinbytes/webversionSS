@@ -56,6 +56,7 @@ import {
   transformPatientToLongitudinal,
   type LongitudinalPatientData,
 } from "./aggregation/longitudinal-transformer";
+import { buildResearchWorkbookData } from "./aggregation/research-transformer";
 
 type PatientRow = Database["public"]["Tables"]["patients"]["Row"];
 type PftRow = Database["public"]["Tables"]["pft_records"]["Row"];
@@ -112,10 +113,29 @@ export async function executeExport(
     targetIds = authorizedIds;
   }
 
-  // 3. Batch fetch all clinical data in parallel (avoid N+1)
-  const logOptions = normalizedScope === "date_wise"
-    ? { startDate: payload.start_date, endDate: payload.end_date }
-    : undefined;
+  // 3. Resolve effective date window for date_wise and trend scopes
+  let effectiveStartDate = payload.start_date;
+  let effectiveEndDate = payload.end_date;
+  const trendWindowDays: Record<string, number> = {
+    daily: 1,
+    weekly: 7,
+    bi_weekly: 15,
+    monthly: 30,
+  };
+  if (normalizedScope in trendWindowDays && !effectiveStartDate && !effectiveEndDate) {
+    const days = trendWindowDays[normalizedScope]!;
+    const end = new Date();
+    const start = new Date(end);
+    start.setUTCDate(end.getUTCDate() - (days - 1));
+    effectiveStartDate = start.toISOString().slice(0, 10);
+    effectiveEndDate = end.toISOString().slice(0, 10);
+  }
+
+  // Batch fetch all clinical data in parallel (avoid N+1)
+  const logOptions =
+    effectiveStartDate || effectiveEndDate
+      ? { startDate: effectiveStartDate, endDate: effectiveEndDate }
+      : undefined;
 
   const [
     rawPatients,
@@ -996,25 +1016,37 @@ export async function executeExport(
     });
   }
 
-  // 7.5 Build Longitudinal Research Patient Export Set
-  const longitudinalPatients: LongitudinalPatientData[] = sortedPatients.map((patient, idx) => {
-    return transformPatientToLongitudinal(
-      {
-        patient,
-        diagnosis: diagMap.get(patient.id),
-        logs: logsByPatient.get(patient.id) ?? [],
-        scores: scoresByPatient.get(patient.id) ?? [],
-        alerts: alertsByPatient.get(patient.id) ?? [],
-        medications: medsByPatient.get(patient.id) ?? [],
-        pfts: pftsByPatient.get(patient.id) ?? [],
-        respiratorySupport: respMap.get(patient.id),
-        instructions: instructionsByPatient.get(patient.id) ?? [],
-        appointments: appointmentsByPatient.get(patient.id) ?? [],
-      },
-      idx + 1,
-      payload.start_date,
-      payload.end_date,
-    );
+  // 7.5 Build Patient Source Bundles + Longitudinal & Normalized Research Workbook Data
+  const sourceBundles = sortedPatients.map((patient) => ({
+    patient,
+    diagnosis: diagMap.get(patient.id),
+    logs: logsByPatient.get(patient.id) ?? [],
+    scores: scoresByPatient.get(patient.id) ?? [],
+    alerts: alertsByPatient.get(patient.id) ?? [],
+    medications: medsByPatient.get(patient.id) ?? [],
+    pfts: pftsByPatient.get(patient.id) ?? [],
+    respiratorySupport: respMap.get(patient.id),
+    instructions: instructionsByPatient.get(patient.id) ?? [],
+    appointments: appointmentsByPatient.get(patient.id) ?? [],
+  }));
+
+  const longitudinalPatients: LongitudinalPatientData[] = sourceBundles.map((b, idx) =>
+    transformPatientToLongitudinal(b, idx + 1, effectiveStartDate, effectiveEndDate),
+  );
+
+  const deidentified = Boolean(payload.deidentified);
+  const includeEmptyDiseaseSheets = Boolean(payload.include_empty_disease_sheets);
+  const includeItemLevelScores = payload.include_item_level_scores !== false;
+
+  const researchWorkbook = buildResearchWorkbookData(sourceBundles, {
+    doctorName,
+    scope: normalizedScope,
+    startDate: effectiveStartDate,
+    endDate: effectiveEndDate,
+    diseaseFilter: payload.disease_filter,
+    deidentified,
+    includeEmptyDiseaseSheets,
+    includeItemLevelScores,
   });
 
   // 8. Compute Standardized File Name (Requirement 18 & 19)
@@ -1036,9 +1068,10 @@ export async function executeExport(
     format,
     doctorName,
     diseaseFilter: payload.disease_filter,
-    startDate: payload.start_date,
-    endDate: payload.end_date,
+    startDate: effectiveStartDate,
+    endDate: effectiveEndDate,
     longitudinalPatients,
+    researchWorkbook,
     ildTrackRecords,
     asthmaTrackRecords,
     copdTrackRecords,
@@ -1071,13 +1104,16 @@ export async function executeExport(
     mimeType = "application/pdf";
     filename = `${baseFilename}.pdf`;
   } else {
-    // excel default: O2Plus_Disease_Specific_Longitudinal_Research_Export.xlsx
+    // excel default: normalized tidy research workbook
     buffer = await renderExcelRegistry(bundle);
     mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    if (payload.start_date && payload.end_date) {
-      filename = `O2Plus_Disease_Specific_Longitudinal_Research_Export_${payload.start_date}_to_${payload.end_date}.xlsx`;
+    const isoToday = new Date().toISOString().slice(0, 10);
+    const scopeSlug = normalizedScope.replace(/[^a-zA-Z0-9]+/g, "_");
+    const deidSuffix = deidentified ? "_deidentified" : "";
+    if (effectiveStartDate && effectiveEndDate) {
+      filename = `O2Plus_Research_Workbook_${scopeSlug}_${effectiveStartDate}_to_${effectiveEndDate}${deidSuffix}.xlsx`;
     } else {
-      filename = `O2Plus_Disease_Specific_Longitudinal_Research_Export.xlsx`;
+      filename = `O2Plus_Research_Workbook_${scopeSlug}_${isoToday}${deidSuffix}.xlsx`;
     }
   }
 

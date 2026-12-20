@@ -1,64 +1,20 @@
 import ExcelJS from "exceljs";
-import {
-  COMMON_EXPORT_COLUMNS,
-  ASTHMA_EXPORT_COLUMNS,
-  COPD_EXPORT_COLUMNS,
-  ILD_EXPORT_COLUMNS,
-  BRONCHIECTASIS_EXPORT_COLUMNS,
-  POST_ICU_EXPORT_COLUMNS,
-  DISEASE_FIELD_CODEBOOK,
-  REQUIRED_SHEET_NAMES,
-  validateWorkbookStructure,
-} from "../lib/server/exports/codebook";
-import {
-  transformPatientToLongitudinal,
-  type PatientSourceBundle,
-  type LongitudinalPatientData,
-} from "../lib/server/exports/aggregation/longitudinal-transformer";
+import { buildResearchWorkbookData } from "../lib/server/exports/aggregation/research-transformer";
+import type { PatientSourceBundle } from "../lib/server/exports/aggregation/longitudinal-transformer";
 import { renderExcelRegistry } from "../lib/server/exports/renderers/excel.renderer";
 import type { ExportDataBundle } from "../lib/server/exports/export.types";
 
+function assert(condition: unknown, message: string): void {
+  if (!condition) {
+    throw new Error(`ASSERTION FAILED: ${message}`);
+  }
+}
+
 async function runTests() {
-  console.log("=================================================");
-  console.log("STARTING O2PLUS RESEARCH EXPORT VALIDATION SUITE");
-  console.log("=================================================");
+  console.log("==========================================================");
+  console.log("STARTING O2PLUS NORMALIZED RESEARCH EXPORT VALIDATION");
+  console.log("==========================================================");
 
-  // ── TEST 1: Codebook & Column Definitions Validation ───────────────────────
-  console.log("\n[TEST 1] Validating Codebook and Sheet Column Structure...");
-  const mockSheetsForValidation = [
-    { name: "Read Me", columns: [] },
-    { name: "All Patients", columns: COMMON_EXPORT_COLUMNS.map((c) => c.header) },
-    { name: "Asthma", columns: ASTHMA_EXPORT_COLUMNS.map((c) => c.header) },
-    { name: "COPD", columns: COPD_EXPORT_COLUMNS.map((c) => c.header) },
-    { name: "ILD", columns: ILD_EXPORT_COLUMNS.map((c) => c.header) },
-    { name: "Bronchiectasis", columns: BRONCHIECTASIS_EXPORT_COLUMNS.map((c) => c.header) },
-    { name: "Post ICU", columns: POST_ICU_EXPORT_COLUMNS.map((c) => c.header) },
-    { name: "Disease Field Codebook", columns: [] },
-  ];
-
-  const validationResult = validateWorkbookStructure(mockSheetsForValidation);
-  if (!validationResult.valid) {
-    console.error("❌ Codebook validation failed:", validationResult.errors);
-    process.exit(1);
-  }
-  console.log("✓ Codebook validation passed! Exactly 8 sheets and all column counts & names matched perfectly.");
-  console.log(`  - Common Columns: ${COMMON_EXPORT_COLUMNS.length} (Expected: 66)`);
-  console.log(`  - Asthma Columns: ${ASTHMA_EXPORT_COLUMNS.length} (66 + 24 = 90)`);
-  console.log(`  - COPD Columns: ${COPD_EXPORT_COLUMNS.length} (66 + 30 = 96)`);
-  console.log(`  - ILD Columns: ${ILD_EXPORT_COLUMNS.length} (66 + 20 = 86)`);
-  console.log(`  - Bronchiectasis Columns: ${BRONCHIECTASIS_EXPORT_COLUMNS.length} (66 + 22 = 88)`);
-  console.log(`  - Post ICU Columns: ${POST_ICU_EXPORT_COLUMNS.length} (66 + 32 = 98)`);
-  console.log(`  - Codebook Definitions: ${DISEASE_FIELD_CODEBOOK.length}`);
-
-  if (COMMON_EXPORT_COLUMNS.length !== 66) {
-    throw new Error(`Expected 66 common columns, got ${COMMON_EXPORT_COLUMNS.length}`);
-  }
-
-
-  // ── TEST 2: Data Transformation Engine ─────────────────────────────────────
-  console.log("\n[TEST 2] Testing Longitudinal Patient Transformation with Diverse Patient Profiles...");
-
-  // Patient 1: Complete multi-log Asthma patient
   const patient1Bundle: PatientSourceBundle = {
     patient: {
       id: "11111111-2222-3333-4444-555555555555",
@@ -70,7 +26,7 @@ async function runTests() {
       doctor_id: "doc-1",
       address: "Delhi",
       occupation: "Software Engineer",
-      significant_exposure: "Traffic dust and construction smoke",
+      significant_exposure: "Traffic dust",
       smoking_status: "Yes",
       smoking_index: "150",
       alcohol_status: "No",
@@ -85,8 +41,6 @@ async function runTests() {
       preferred_appointment_time: null,
       appointment_preference_set_at: null,
     },
-
-
     diagnosis: {
       id: "diag-1",
       patient_id: "11111111-2222-3333-4444-555555555555",
@@ -107,7 +61,7 @@ async function runTests() {
         spo2_exertion: 92,
         mmrc_today: 1,
         aqi_value: 120,
-        medication_compliance: { "med-1": true, "med-2": true },
+        medication_compliance: { "med-1": true, "med-2": false },
         vas_symptoms: { breathlessness: 3, cough: 2 },
         side_effects: null,
         pedal_edema: false,
@@ -121,8 +75,8 @@ async function runTests() {
         is_duplicate_suppressed: false,
         is_outlier_suppressed: false,
         offline_queued_at: null,
-        pm10: null,
-        pm25: null,
+        pm10: 95,
+        pm25: 42,
         submitted_at: null,
         disease_specific_data: {
           rescue_inhaler_puffs: 2,
@@ -130,9 +84,9 @@ async function runTests() {
           pefr_personal_best: 450,
           night_waking: false,
           controller_taken: true,
-          asthma_control_responses: [false, false, false, false],
-          asthma_control_yes_count: 0,
-          asthma_control_status: "well_controlled",
+          asthma_control_responses: [false, true, false, false],
+          asthma_control_yes_count: 1,
+          asthma_control_status: "partly_controlled",
           heart_rate: 76,
         },
       },
@@ -158,8 +112,8 @@ async function runTests() {
         is_duplicate_suppressed: false,
         is_outlier_suppressed: false,
         offline_queued_at: null,
-        pm10: null,
-        pm25: null,
+        pm10: 80,
+        pm25: 35,
         submitted_at: null,
         disease_specific_data: {
           rescue_inhaler_puffs: 0,
@@ -178,7 +132,7 @@ async function runTests() {
       {
         id: "sc-1",
         patient_id: "11111111-2222-3333-4444-555555555555",
-        global_score: 1,
+        global_score: 2,
         risk_level: "low",
         indicator_color: "green",
         computed_at: "2026-08-28T08:00:00Z",
@@ -243,41 +197,6 @@ async function runTests() {
     ],
   };
 
-  const p1Transformed = transformPatientToLongitudinal(patient1Bundle, 1);
-  console.log("✓ Patient 1 (Asthma) transformed successfully.");
-  console.log("  - SpO2 First:", p1Transformed.commonRow["Resting SpO2 — first (%)"], "Latest:", p1Transformed.commonRow["Resting SpO2 — latest (%)"], "Change:", p1Transformed.commonRow["Resting SpO2 — change (%)"]);
-  console.log("  - SpO2 History:", p1Transformed.commonRow["Resting SpO2 — dated history (YYYY-MM-DD=value)"]);
-  console.log("  - PEFR First:", p1Transformed.asthmaRow?.["PEFR reading [mobile] — first (L/min)"], "Latest:", p1Transformed.asthmaRow?.["PEFR reading [mobile] — latest (L/min)"], "Change:", p1Transformed.asthmaRow?.["PEFR reading [mobile] — change (L/min)"]);
-  console.log("  - PEFR History:", p1Transformed.asthmaRow?.["PEFR reading [mobile] — dated history (YYYY-MM-DD=value)"]);
-
-  if (p1Transformed.commonRow["Resting SpO2 — change (%)"] !== 2) {
-    throw new Error(`Expected SpO2 change 2 (98 - 96), got ${p1Transformed.commonRow["Resting SpO2 — change (%)"]}`);
-  }
-  if (p1Transformed.asthmaRow?.["PEFR reading [mobile] — change (L/min)"] !== 40) {
-    throw new Error(`Expected PEFR change 40 (420 - 380), got ${p1Transformed.asthmaRow?.["PEFR reading [mobile] — change (L/min)"]}`);
-  }
-  if (p1Transformed.commonRow["Occupation"] !== "Software Engineer") {
-    throw new Error(`Expected Occupation 'Software Engineer', got '${p1Transformed.commonRow["Occupation"]}'`);
-  }
-  if (p1Transformed.commonRow["Significant Exposure"] !== "Traffic dust and construction smoke") {
-    throw new Error(`Expected Significant Exposure 'Traffic dust and construction smoke', got '${p1Transformed.commonRow["Significant Exposure"]}'`);
-  }
-  if (p1Transformed.commonRow["Smoking Status"] !== "Yes") {
-    throw new Error(`Expected Smoking Status 'Yes', got '${p1Transformed.commonRow["Smoking Status"]}'`);
-  }
-  if (p1Transformed.commonRow["Smoking Index"] !== "150") {
-    throw new Error(`Expected Smoking Index '150', got '${p1Transformed.commonRow["Smoking Index"]}'`);
-  }
-  if (p1Transformed.commonRow["Alcohol Status"] !== "No") {
-    throw new Error(`Expected Alcohol Status 'No', got '${p1Transformed.commonRow["Alcohol Status"]}'`);
-  }
-  if (p1Transformed.commonRow["Past Medical History"] !== "None") {
-    throw new Error(`Expected Past Medical History 'None', got '${p1Transformed.commonRow["Past Medical History"]}'`);
-  }
-
-
-
-  // Patient 2: Sparse patient with single log (ILD, no schema responses)
   const patient2Bundle: PatientSourceBundle = {
     patient: {
       id: "22222222-3333-4444-5555-666666666666",
@@ -304,8 +223,6 @@ async function runTests() {
       preferred_appointment_time: null,
       appointment_preference_set_at: null,
     },
-
-
     diagnosis: {
       id: "diag-2",
       patient_id: "22222222-3333-4444-5555-666666666666",
@@ -322,10 +239,10 @@ async function runTests() {
         id: "log-3",
         patient_id: "22222222-3333-4444-5555-666666666666",
         logged_at: "2026-08-25T09:00:00Z",
-        spo2_rest: 93,
-        spo2_exertion: 88,
+        spo2_rest: 89,
+        spo2_exertion: 85,
         mmrc_today: 2,
-        aqi_value: null, // Test unrecorded value
+        aqi_value: null,
         medication_compliance: { "med-2": true },
         vas_symptoms: { breathlessness: 5 },
         side_effects: ["nausea"],
@@ -345,10 +262,11 @@ async function runTests() {
         submitted_at: null,
         disease_specific_data: {
           kbild_score: 55,
+          kbild_previous_score: 52,
           antifibrotic_taken: true,
           rash: false,
           diarrhoea: false,
-          // No schema responses recorded -> should stay blank!
+          kbild_responses: { q1: 4, q2: 5 },
         },
       },
     ],
@@ -358,7 +276,7 @@ async function runTests() {
         id: "alt-1",
         patient_id: "22222222-3333-4444-5555-666666666666",
         alert_type: "Desaturation Alert",
-        reason_text: "Exertional SpO2 dropped to 88%",
+        reason_text: "Exertional SpO2 dropped to 85%",
         acknowledged_by_doctor: false,
         acknowledged_at: null,
         is_suppressed: false,
@@ -366,7 +284,7 @@ async function runTests() {
         log_id: "log-3",
         score_id: null,
         suppressed_until: null,
-        triggering_metrics: null,
+        triggering_metrics: { spo2_exertion: 85 },
       },
     ],
     medications: [
@@ -425,98 +343,123 @@ async function runTests() {
     appointments: [],
   };
 
-  const p2Transformed = transformPatientToLongitudinal(patient2Bundle, 2);
-  console.log("✓ Patient 2 (Sparse ILD) transformed successfully.");
-  console.log("  - SpO2 First:", p2Transformed.commonRow["Resting SpO2 — first (%)"], "Change:", p2Transformed.commonRow["Resting SpO2 — change (%)"] ?? "BLANK (Expected for 1 entry)");
-  console.log("  - AQI:", p2Transformed.commonRow["AQI — first"] ?? "BLANK (Expected unrecorded)");
-  console.log("  - K-BILD Score:", p2Transformed.ildRow?.["K-BILD score [mobile] — first (0–100)"]);
-  console.log("  - K-BILD Q1-Q15 Schema Responses:", p2Transformed.ildRow?.["K-BILD Q1–Q15 responses [schema, when recorded] — latest"] ?? "BLANK (Expected unrecorded)");
+  // ── TEST 1: Identified Mode (skipping empty disease tabs) ──────────────────
+  console.log("\n[TEST 1] Identified Mode Workbook...");
+  const researchId = buildResearchWorkbookData([patient1Bundle, patient2Bundle], {
+    doctorName: "Dr. Alok Verma",
+    scope: "all_patients",
+    deidentified: false,
+    includeEmptyDiseaseSheets: false,
+    includeItemLevelScores: true,
+  });
 
-  if (p2Transformed.commonRow["Occupation"] !== null) {
-    throw new Error(`Expected unrecorded Occupation to be null, got '${p2Transformed.commonRow["Occupation"]}'`);
-  }
-  if (p2Transformed.commonRow["Significant Exposure"] !== null) {
-    throw new Error(`Expected unrecorded Significant Exposure to be null, got '${p2Transformed.commonRow["Significant Exposure"]}'`);
-  }
-  if (p2Transformed.commonRow["Smoking Status"] !== null) {
-    throw new Error(`Expected unrecorded Smoking Status to be null, got '${p2Transformed.commonRow["Smoking Status"]}'`);
-  }
-  if (p2Transformed.commonRow["Smoking Index"] !== null) {
-    throw new Error(`Expected unrecorded Smoking Index to be null, got '${p2Transformed.commonRow["Smoking Index"]}'`);
-  }
-  if (p2Transformed.commonRow["Alcohol Status"] !== null) {
-    throw new Error(`Expected unrecorded Alcohol Status to be null, got '${p2Transformed.commonRow["Alcohol Status"]}'`);
-  }
-  if (p2Transformed.commonRow["Past Medical History"] !== null) {
-    throw new Error(`Expected unrecorded Past Medical History to be null, got '${p2Transformed.commonRow["Past Medical History"]}'`);
-  }
-  if (p2Transformed.commonRow["Respiratory Support"] !== "LTOT 2 L/min") {
-    throw new Error(`Expected Respiratory Support 'LTOT 2 L/min', got '${p2Transformed.commonRow["Respiratory Support"]}'`);
-  }
-
-
-
-
-  // ── TEST 3: Generate Excel Workbook & Verify with ExcelJS ──────────────────
-  console.log("\n[TEST 3] Rendering Full 8-Sheet Workbook with ExcelJS...");
-  const bundle: ExportDataBundle = {
+  const bundleId: ExportDataBundle = {
     records: [],
     scope: "all_patients",
     format: "excel",
     doctorName: "Dr. Alok Verma",
-    longitudinalPatients: [p1Transformed, p2Transformed],
+    researchWorkbook: researchId,
   };
 
-  const excelBuffer = await renderExcelRegistry(bundle);
-  console.log(`✓ Workbook successfully rendered! File size: ${excelBuffer.byteLength} bytes.`);
+  const bufId = await renderExcelRegistry(bundleId);
+  const wbId = new ExcelJS.Workbook();
+  await wbId.xlsx.load(bufId as unknown as Parameters<typeof wbId.xlsx.load>[0]);
 
-  // Load back workbook to test structure
-  const testWb = new ExcelJS.Workbook();
-  await testWb.xlsx.load(excelBuffer as unknown as Parameters<typeof testWb.xlsx.load>[0]);
+  const idSheets = wbId.worksheets.map((ws) => ws.name);
+  console.log("  Sheets:", idSheets);
 
+  for (const expected of [
+    "Read Me",
+    "Cohort_Summary",
+    "Patients_Master",
+    "Daily_Logs",
+    "Asthma_Logs",
+    "ILD_Logs",
+    "PFT_History",
+    "Medications",
+    "Alerts_Events",
+    "Clinical_Notes_Appts",
+    "Data_Dictionary",
+  ]) {
+    assert(idSheets.includes(expected), `Missing sheet: ${expected}`);
+  }
+  assert(!idSheets.includes("COPD_Logs"), "Empty COPD_Logs should be skipped");
+  assert(!idSheets.includes("Bronchiectasis_Logs"), "Empty Bronchiectasis_Logs should be skipped");
+  assert(!idSheets.includes("Post_ICU_Logs"), "Empty Post_ICU_Logs should be skipped");
+  assert(idSheets[0] === "Read Me", "Read Me must be Tab 1");
+  assert(idSheets[1] === "Cohort_Summary", "Cohort_Summary must be Tab 2");
 
-  const sheetNames = testWb.worksheets.map((ws) => ws.name);
-  console.log("Generated Sheet Names:", sheetNames);
+  // Verify real Excel Date object in Daily_Logs
+  const dailyWs = wbId.getWorksheet("Daily_Logs")!;
+  const logDateVal = dailyWs.getRow(5).getCell(4).value;
+  assert(logDateVal instanceof Date, `Expected Excel Date in Daily_Logs log_date, got ${typeof logDateVal}`);
 
-  for (const name of REQUIRED_SHEET_NAMES) {
-    if (!sheetNames.includes(name)) {
-      throw new Error(`Missing expected worksheet: "${name}"`);
-    }
+  // Verify live formula exists in Cohort_Summary
+  const summaryWs = wbId.getWorksheet("Cohort_Summary")!;
+  const totalPatientsCell = summaryWs.getCell("A5").value as { formula?: string };
+  assert(Boolean(totalPatientsCell?.formula?.includes("COUNTA")), "Expected COUNTA formula in Cohort_Summary!A5");
+
+  // Verify zero pipe-delimited dumps in Patients_Master & Daily_Logs
+  for (const name of ["Patients_Master", "Daily_Logs"]) {
+    const ws = wbId.getWorksheet(name)!;
+    ws.eachRow((row, rowNumber) => {
+      if (rowNumber < 5) return;
+      row.eachCell((cell) => {
+        if (typeof cell.value === "string") {
+          assert(!cell.value.includes(" | "), `Found pipe-delimited string in ${name} row ${rowNumber}: ${cell.value}`);
+        }
+      });
+    });
   }
 
-  // Check freeze panes on All Patients sheet
-  const allPatientsSheet = testWb.getWorksheet("All Patients");
-  if (!allPatientsSheet) throw new Error("Could not find All Patients sheet");
-  const views = allPatientsSheet.views;
-  console.log("All Patients Views / Freeze Panes:", JSON.stringify(views));
-  if (!views || views.length === 0 || views[0]?.state !== "frozen") {
-    throw new Error("Expected freeze pane on All Patients sheet");
-  }
+  // Verify Data_Dictionary populated
+  const dictWs = wbId.getWorksheet("Data_Dictionary")!;
+  assert(dictWs.rowCount > 100, `Expected >100 dictionary rows, got ${dictWs.rowCount}`);
+  console.log(`  ✓ Identified workbook valid (${bufId.byteLength} bytes, ${dictWs.rowCount - 3} documented columns).`);
 
-  // Check cell content on All Patients
-  const cellA1 = allPatientsSheet.getCell(1, 1).value;
-  console.log("All Patients Row 1 Banner:", cellA1);
-  if (cellA1 !== "O2Plus All Patients — longitudinal research export") {
-    throw new Error(`Unexpected title banner: ${cellA1}`);
-  }
+  // ── TEST 2: De-identified Mode + include empty disease tabs ────────────────
+  console.log("\n[TEST 2] De-identified Mode Workbook (all 5 disease tabs)...");
+  const researchDeid = buildResearchWorkbookData([patient1Bundle, patient2Bundle], {
+    doctorName: "Dr. Alok Verma",
+    scope: "all_patients",
+    deidentified: true,
+    includeEmptyDiseaseSheets: true,
+    includeItemLevelScores: false,
+  });
 
-  const patient1NameCell = allPatientsSheet.getCell(5, 4).value; // Row 5 (First data row), Col 4 (Patient Name)
-  console.log("Patient 1 Name Cell (Row 5, Col 4):", patient1NameCell);
-  if (patient1NameCell !== "Aarav Sharma") {
-    throw new Error(`Expected Aarav Sharma, got ${patient1NameCell}`);
-  }
+  const bufDeid = await renderExcelRegistry({
+    records: [],
+    scope: "all_patients",
+    format: "excel",
+    doctorName: "Dr. Alok Verma",
+    researchWorkbook: researchDeid,
+  });
 
-  // Check Codebook sheet
-  const codebookSheet = testWb.getWorksheet("Disease Field Codebook");
-  if (!codebookSheet) throw new Error("Could not find Codebook sheet");
-  console.log("Codebook Sheet Total Rows:", codebookSheet.rowCount);
-  if (codebookSheet.rowCount < 40) {
-    throw new Error(`Expected at least 40 rows in Codebook sheet, got ${codebookSheet.rowCount}`);
-  }
+  const wbDeid = new ExcelJS.Workbook();
+  await wbDeid.xlsx.load(bufDeid as unknown as Parameters<typeof wbDeid.xlsx.load>[0]);
+  const deidSheets = wbDeid.worksheets.map((ws) => ws.name);
+  console.log("  Sheets:", deidSheets);
+  assert(deidSheets.includes("COPD_Logs"), "COPD_Logs should be included when flag is true");
+  assert(deidSheets.includes("Bronchiectasis_Logs"), "Bronchiectasis_Logs should be included");
+  assert(deidSheets.includes("Post_ICU_Logs"), "Post_ICU_Logs should be included");
 
-  console.log("\n=================================================");
-  console.log("🎉 ALL TESTS PASSED SUCCESSFULLY!");
-  console.log("=================================================\n");
+  // Ensure zero PII anywhere in the de-identified workbook
+  wbDeid.worksheets.forEach((ws) => {
+    ws.eachRow((row) => {
+      row.eachCell((cell) => {
+        const text = typeof cell.value === "string" ? cell.value : "";
+        assert(!text.includes("Aarav Sharma"), `PII leak in ${ws.name}: Aarav Sharma`);
+        assert(!text.includes("Priya Patel"), `PII leak in ${ws.name}: Priya Patel`);
+        assert(!text.includes("9876543210"), `PII leak in ${ws.name}: phone`);
+        assert(!text.includes("9876500000"), `PII leak in ${ws.name}: phone`);
+      });
+    });
+  });
+
+  console.log(`  ✓ De-identified workbook valid (${bufDeid.byteLength} bytes, zero PII leaks).`);
+  console.log("\n==========================================================");
+  console.log("ALL NORMALIZED RESEARCH EXPORT TESTS PASSED!");
+  console.log("==========================================================\n");
 }
 
 runTests().catch((err) => {

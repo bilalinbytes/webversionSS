@@ -216,6 +216,11 @@ export function ExportView({ onBack }: ExportViewProps) {
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
 
+  // Research Excel options
+  const [deidentified, setDeidentified] = useState<boolean>(false);
+  const [includeEmptyDiseaseSheets, setIncludeEmptyDiseaseSheets] = useState<boolean>(false);
+  const [includeItemLevelScores, setIncludeItemLevelScores] = useState<boolean>(true);
+
   // Search & data states
   const [searchQuery, setSearchQuery] = useState("");
   const [patients, setPatients] = useState<LivePatient[]>([]);
@@ -416,6 +421,12 @@ export function ExportView({ onBack }: ExportViewProps) {
         export_type: apiKey,
         format,
       };
+
+      if (format === "excel") {
+        body.deidentified = deidentified;
+        body.include_empty_disease_sheets = includeEmptyDiseaseSheets;
+        body.include_item_level_scores = includeItemLevelScores;
+      }
 
       if (scope === "Selected Patients") {
         body.patient_ids = Array.from(selectedIds);
@@ -732,9 +743,9 @@ export function ExportView({ onBack }: ExportViewProps) {
                 <FileSpreadsheet size={20} className={format === "excel" ? styles.formatIconActive : styles.formatIcon} />
 
                 <div>
-                  <p className={styles.formatTitle}>Longitudinal Research Excel (.xlsx)</p>
+                  <p className={styles.formatTitle}>Research Excel Workbook (.xlsx)</p>
                   <p className={styles.formatSub}>
-                    Production 8-Sheet Research Workbook: Read Me + All Patients + Asthma + COPD + ILD + Bronchiectasis + Post ICU + Codebook
+                    Clean, normalized multi-sheet workbook: Read Me + Cohort Summary (live formulas) + Patients Master + Daily Logs + Disease Logs + PFTs + Meds + Alerts + Notes + Data Dictionary
                   </p>
                 </div>
               </button>
@@ -766,6 +777,70 @@ export function ExportView({ onBack }: ExportViewProps) {
                 </div>
               </button>
             </div>
+
+            {format === "excel" && (
+              <div
+                style={{
+                  marginTop: "14px",
+                  padding: "12px 14px",
+                  borderRadius: "10px",
+                  border: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "10px",
+                }}
+              >
+                <p
+                  style={{
+                    margin: 0,
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    letterSpacing: "0.05em",
+                    textTransform: "uppercase",
+                    color: "#334155",
+                  }}
+                >
+                  Research Workbook Options
+                </p>
+
+                <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", fontSize: "13px", color: "#0f172a", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={deidentified}
+                    onChange={(e) => setDeidentified(e.target.checked)}
+                    style={{ marginTop: "2px" }}
+                  />
+                  <span>
+                    <strong>De-identified mode (IRB / Research-safe)</strong> — omits Patient Name &amp; Mobile No.; uses Study ID &amp; UHID only.
+                  </span>
+                </label>
+
+                <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", fontSize: "13px", color: "#0f172a", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={includeItemLevelScores}
+                    onChange={(e) => setIncludeItemLevelScores(e.target.checked)}
+                    style={{ marginTop: "2px" }}
+                  />
+                  <span>
+                    <strong>Include item-level questionnaire columns</strong> — adds K-BILD Q1–Q15 &amp; Asthma Control Q1–Q4 columns when recorded.
+                  </span>
+                </label>
+
+                <label style={{ display: "flex", alignItems: "flex-start", gap: "8px", fontSize: "13px", color: "#0f172a", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={includeEmptyDiseaseSheets}
+                    onChange={(e) => setIncludeEmptyDiseaseSheets(e.target.checked)}
+                    style={{ marginTop: "2px" }}
+                  />
+                  <span>
+                    <strong>Include empty disease tabs</strong> — keep all 5 disease tabs even when no patients match.
+                  </span>
+                </label>
+              </div>
+            )}
           </div>
 
           {/* SECTION 4: EXPORT ACTION BUTTON */}
