@@ -642,6 +642,91 @@ function renderReadMeSheet(
   applyPrintSetup(ws, "1:2");
 }
 
+// ── 1b. Single-Patient Doctor Summary Card ──────────────────────────────────
+function renderSinglePatientSummarySheet(
+  wb: ExcelJS.Workbook,
+  patientRow: ResearchRow,
+  columns: ResearchColumnSpec[],
+  metadata: ResearchWorkbookData["metadata"],
+) {
+  const ws = wb.addWorksheet("Patient_Summary", {
+    properties: { defaultRowHeight: 22, showGridLines: false, tabColor: { argb: COLORS.NAVY } },
+  });
+
+  ws.getColumn(1).width = 28;
+  ws.getColumn(2).width = 44;
+
+  const titleName = metadata.deidentified
+    ? String(patientRow["study_id"] ?? "Single Patient")
+    : String(patientRow["patient_name"] ?? patientRow["uhid"] ?? "Single Patient");
+
+  applyTitleAndSubtitle(
+    ws,
+    `Patient Clinical Summary — ${titleName}`,
+    `Prepared for ${metadata.doctorName}  |  Generated ${metadata.generatedAtIso.slice(0, 10)}${metadata.deidentified ? "  |  De-identified" : ""}`,
+    2,
+  );
+
+  let rowCursor = 4;
+  let lastGroup = "";
+
+  for (const col of columns) {
+    if (col.group !== lastGroup) {
+      lastGroup = col.group;
+      ws.mergeCells(rowCursor, 1, rowCursor, 2);
+      const gr = ws.getRow(rowCursor);
+      gr.height = 24;
+      const gc = gr.getCell(1);
+      gc.value = col.group;
+      gc.font = { name: "Calibri", size: 10, bold: true, color: { argb: COLORS.WHITE } };
+      gc.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COLORS.TEAL } };
+      gc.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+      rowCursor++;
+    }
+
+    const r = ws.getRow(rowCursor);
+    r.height = 21;
+    const lc = r.getCell(1);
+    lc.value = col.header;
+    lc.font = { name: "Calibri", size: 9.5, bold: true, color: { argb: COLORS.TEXT_DARK } };
+    lc.fill = { type: "pattern", pattern: "solid", fgColor: { argb: COLORS.ZEBRA_BG } };
+    lc.alignment = { vertical: "middle", horizontal: "left", indent: 1 };
+    lc.border = { bottom: { style: "thin", color: { argb: COLORS.BORDER_LIGHT } } };
+
+    const vc = r.getCell(2);
+    const val = patientRow[col.key];
+    if (col.key === "logging_adherence_pct") {
+      const logged = Number(patientRow["days_logged"] ?? 0);
+      const total = Number(patientRow["days_in_period"] ?? 0);
+      vc.value = total > 0 ? Math.min(1, logged / total) : null;
+      vc.numFmt = "0.0%";
+    } else if (col.key === "delta_spo2_rest") {
+      const latest = patientRow["latest_spo2_rest"];
+      const first = patientRow["first_spo2_rest"];
+      vc.value = typeof latest === "number" && typeof first === "number" ? latest - first : null;
+      vc.numFmt = "+0.0;-0.0;0.0";
+    } else if (val instanceof Date) {
+      vc.value = val;
+      vc.numFmt = "yyyy-mm-dd";
+    } else if (typeof val === "number" && Number.isFinite(val)) {
+      vc.value = val;
+      const fmt = getDefaultNumFmt(col);
+      if (fmt) vc.numFmt = fmt;
+    } else if (val !== null && val !== undefined && val !== "") {
+      vc.value = String(val);
+    } else {
+      vc.value = null;
+    }
+
+    vc.font = { name: "Calibri", size: 9.5, color: { argb: COLORS.TEXT_DARK } };
+    vc.alignment = { vertical: "middle", horizontal: "left", indent: 1, wrapText: true };
+    vc.border = { bottom: { style: "thin", color: { argb: COLORS.BORDER_LIGHT } } };
+    rowCursor++;
+  }
+
+  applyPrintSetup(ws, "1:2");
+}
+
 // ── 2. Cohort Summary Sheet (100% Live Excel Formulas) ──────────────────────
 function renderCohortSummarySheet(
   wb: ExcelJS.Workbook,
@@ -1018,9 +1103,14 @@ export async function renderExcelRegistry(bundle: ExportDataBundle): Promise<Buf
 
   const dictRowCount = schemaRegistry.reduce((sum, s) => sum + s.columns.length, 0);
 
+  const isSinglePatient = data.patientsMaster.length === 1;
+
   const sheetDirectory: Array<{ name: string; grain: string; rows: number; description: string }> = [
+    ...(isSinglePatient
+      ? [{ name: "Patient_Summary", grain: "1 patient card", rows: masterCols.length, description: "Doctor-friendly printable clinical snapshot for this patient." }]
+      : []),
     { name: "Cohort_Summary", grain: "Summary KPIs", rows: 28, description: "Live Excel formulas: counts, risk distribution, Mean/SD/Median/Min/Max." },
-    { name: "Patients_Master", grain: "1 patient", rows: data.patientsMaster.length, description: "Baseline demographics, diagnosis, PFTs, engagement, and key SpO2/mMRC outcomes." },
+    { name: "Patients_Master", grain: "1 patient / row", rows: data.patientsMaster.length, description: "Each patient displayed in a separate row: demographics, diagnosis, PFTs, adherence, SpO2/mMRC, risk." },
     { name: "Daily_Logs", grain: "1 patient-day", rows: data.dailyLogs.length, description: "Tidy longitudinal vitals, mMRC, AQI, adherence, side effects, and VAS symptoms." },
     ...activeDiseaseSheets.map((d) => ({
       name: d.sheetName,
@@ -1038,23 +1128,28 @@ export async function renderExcelRegistry(bundle: ExportDataBundle): Promise<Buf
   // Tab 1: Read Me
   renderReadMeSheet(wb, data, sheetDirectory);
 
-  // Tab 3 (initially added, then Cohort_Summary placed before it at orderNo 1)
+  // For Single Patient export: add a crisp printable Patient_Summary card
+  if (isSinglePatient && data.patientsMaster[0]) {
+    renderSinglePatientSummarySheet(wb, data.patientsMaster[0], masterCols, data.metadata);
+  }
+
+  // Patients_Master (1 patient per row)
   const masterColMap = renderTableSheet(
     wb,
     "Patients_Master",
-    "Patients Master — Baseline & Summary Table",
-    "One row per patient. Blank = not recorded (never 0). Adherence % and SpO2 Δ use live Excel formulas.",
+    "Patients Master — One Patient Per Row",
+    "Each selected patient occupies one separate row. Blank = not recorded (never 0). Adherence % and SpO2 Δ use live Excel formulas.",
     "FF1E3A8A",
     masterCols,
     data.patientsMaster,
     freezeCols,
   );
 
-  // Tab 2: Cohort_Summary (live formulas referencing Patients_Master & Daily_Logs)
+  // Cohort_Summary (live formulas referencing Patients_Master & Daily_Logs)
   renderCohortSummarySheet(wb, masterColMap, data.patientsMaster.length, data.dailyLogs.length);
   const summarySheet = wb.getWorksheet("Cohort_Summary");
   if (summarySheet) {
-    (summarySheet as ExcelJS.Worksheet & { orderNo: number }).orderNo = 1;
+    (summarySheet as ExcelJS.Worksheet & { orderNo: number }).orderNo = isSinglePatient ? 2 : 1;
   }
 
   // Tab 4: Daily_Logs
@@ -1133,6 +1228,25 @@ export async function renderExcelRegistry(bundle: ExportDataBundle): Promise<Buf
 
   // Final Tab: Data_Dictionary
   renderDataDictionarySheet(wb, schemaRegistry);
+
+  // Open directly on the most doctor-friendly sheet:
+  // - Single Patient -> Patient_Summary card
+  // - Multiple Patients -> Patients_Master (1 patient per row)
+  const targetActiveName = isSinglePatient ? "Patient_Summary" : "Patients_Master";
+  const targetActiveIdx = wb.worksheets.findIndex((ws) => ws.name === targetActiveName);
+  if (targetActiveIdx >= 0) {
+    wb.views = [
+      {
+        x: 0,
+        y: 0,
+        width: 10000,
+        height: 20000,
+        firstSheet: 0,
+        activeTab: targetActiveIdx,
+        visibility: "visible",
+      },
+    ];
+  }
 
   const arrayBuffer = await wb.xlsx.writeBuffer();
   return Buffer.from(arrayBuffer);

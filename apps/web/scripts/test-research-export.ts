@@ -457,6 +457,40 @@ async function runTests() {
   });
 
   console.log(`  ✓ De-identified workbook valid (${bufDeid.byteLength} bytes, zero PII leaks).`);
+
+  // ── TEST 3: Single Patient Doctor-Friendly Summary Card ────────────────────
+  console.log("\n[TEST 3] Single Patient Mode (Patient_Summary active tab)...");
+  const researchSingle = buildResearchWorkbookData([patient1Bundle], {
+    doctorName: "Dr. Alok Verma",
+    scope: "single_patient",
+    deidentified: false,
+    includeEmptyDiseaseSheets: false,
+    includeItemLevelScores: true,
+  });
+  const bufSingle = await renderExcelRegistry({
+    records: [],
+    scope: "single_patient",
+    format: "excel",
+    doctorName: "Dr. Alok Verma",
+    researchWorkbook: researchSingle,
+  });
+  const wbSingle = new ExcelJS.Workbook();
+  await wbSingle.xlsx.load(bufSingle as unknown as Parameters<typeof wbSingle.xlsx.load>[0]);
+  const singleSheets = wbSingle.worksheets.map((ws) => ws.name);
+  assert(singleSheets.includes("Patient_Summary"), "Single patient export must include Patient_Summary");
+  assert(
+    wbSingle.worksheets[wbSingle.views[0]?.activeTab ?? -1]?.name === "Patient_Summary",
+    "Single patient export must open directly on Patient_Summary",
+  );
+  // Also confirm multiple patients opens directly on Patients_Master with 1 row per patient
+  assert(
+    wbId.worksheets[wbId.views[0]?.activeTab ?? -1]?.name === "Patients_Master",
+    "Multiple patient export must open directly on Patients_Master",
+  );
+  const masterIdWs = wbId.getWorksheet("Patients_Master")!;
+  assert(masterIdWs.rowCount === 6, `Expected 4 header rows + 2 patient rows = 6, got ${masterIdWs.rowCount}`);
+  console.log(`  ✓ Single patient card valid (${bufSingle.byteLength} bytes) & multiple patients = 1 row/patient.`);
+
   console.log("\n==========================================================");
   console.log("ALL NORMALIZED RESEARCH EXPORT TESTS PASSED!");
   console.log("==========================================================\n");

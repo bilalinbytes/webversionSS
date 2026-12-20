@@ -69,25 +69,18 @@ const PRIMARY_SCOPES: Array<{
   icon: typeof Users;
 }> = [
   {
-    id: "All Patients",
-    apiKey: "all_patients",
-    title: "All Patients",
-    description: "Complete patient registry",
-    icon: Users,
+    id: "Single Patient",
+    apiKey: "single_patient",
+    title: "Single Patient",
+    description: "Select and export one patient's data",
+    icon: User,
   },
   {
     id: "Selected Patients",
     apiKey: "selected_patients",
-    title: "Selected Patients",
-    description: "Export only selected patients",
-    icon: CheckSquare,
-  },
-  {
-    id: "Single Patient",
-    apiKey: "single_patient",
-    title: "Single Patient",
-    description: "Complete record for one patient",
-    icon: User,
+    title: "Multiple Patients",
+    description: "Select individual patients or Select All (1 row per patient)",
+    icon: Users,
   },
   {
     id: "Disease-Specific",
@@ -206,7 +199,7 @@ function scoreToRisk(score: number | null): LivePatient["risk"] {
 }
 
 export function ExportView({ onBack }: ExportViewProps) {
-  const [scope, setScope] = useState<ExportScope>("All Patients");
+  const [scope, setScope] = useState<ExportScope>("Selected Patients");
   const [format, setFormat] = useState<ExportFormat>("excel");
 
   // Conditional filter states
@@ -356,10 +349,13 @@ export function ExportView({ onBack }: ExportViewProps) {
           return "Generate Research Export — All Patients (.xlsx)";
         case "Selected Patients": {
           const count = selectedIds.size;
-          return `Generate Research Export — ${count} ${count === 1 ? "Patient" : "Patients"} (.xlsx)`;
+          if (patients.length > 0 && count === patients.length) {
+            return `Generate Research Excel — All ${count} Patients (.xlsx)`;
+          }
+          return `Generate Research Excel — ${count} ${count === 1 ? "Patient" : "Patients"} (.xlsx)`;
         }
         case "Single Patient":
-          return "Generate Research Export — Single Patient (.xlsx)";
+          return "Generate Research Excel — Single Patient (.xlsx)";
         case "Disease-Specific":
           return `Generate Research Export — ${diseaseFilter || "Disease Panel"} (.xlsx)`;
         case "Date-Wise":
@@ -513,7 +509,6 @@ export function ExportView({ onBack }: ExportViewProps) {
                     className={`${styles.scopeCard} ${isSelected ? styles.scopeCardActive : ""}`}
                     onClick={() => {
                       setScope(s.id);
-                      if (s.id === "Single Patient") setFormat("pdf");
                       setExportError(null);
                     }}
                   >
@@ -569,8 +564,8 @@ export function ExportView({ onBack }: ExportViewProps) {
                 <p className={styles.cardTitle}>Conditional Filters</p>
                 <p className={styles.cardSubtitle}>
                   {scope === "All Patients" && "Exporting entire registered cohort"}
-                  {scope === "Selected Patients" && `${selectedIds.size} of ${patients.length} patients selected`}
-                  {scope === "Single Patient" && "Select specific patient to export dossier"}
+                  {scope === "Selected Patients" && `${selectedIds.size} of ${patients.length} patients selected — each patient gets a separate row`}
+                  {scope === "Single Patient" && "Select one specific patient to view and export"}
                   {scope === "Disease-Specific" && "Filter patients by primary diagnosis"}
                   {scope === "Date-Wise" && "Select chronological date range"}
                   {(scope === "Daily" || scope === "Weekly" || scope === "Bi-Weekly (15 Days)" || scope === "Monthly") && `Aggregating trends for ${scope} window`}
@@ -608,14 +603,17 @@ export function ExportView({ onBack }: ExportViewProps) {
                     />
                   </div>
                   <button type="button" className={styles.btnSecondary} onClick={toggleSelectAll}>
-                    {selectedIds.size === patients.length ? "Deselect All" : "Select All"}
+                    {selectedIds.size === patients.length ? "Clear All" : "Select All"}
                   </button>
                 </div>
 
                 <div className={styles.patientSelectionCount}>
                   <CheckSquare size={15} style={{ color: "var(--med-blue-600)" }} />
                   <span>
-                    <strong>{selectedIds.size}</strong> {selectedIds.size === 1 ? "patient" : "patients"} selected
+                    <strong>{selectedIds.size}</strong> of <strong>{patients.length}</strong>{" "}
+                    {selectedIds.size === 1 ? "patient" : "patients"} selected
+                    {patients.length > 0 && selectedIds.size === patients.length ? " (All Patients)" : ""}
+                    {format === "excel" ? " — separate row per patient in Excel" : ""}
                   </span>
                 </div>
 
